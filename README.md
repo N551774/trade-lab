@@ -40,3 +40,14 @@
 - 立ち絵：`keiri/web/img/人物_表情.webp`。元画像は `python keiri/web/tools/prep_portrait.py 元画像 出力.webp` で背景を抜いて作る（`pip install "rembg[cpu]"`）
 - 旧版：`keiri/web/index.html`（学習アプリ版）、`streamlit run keiri/classic.py`（表形式の学習ツール）
 - 登場する人物・会社はすべて架空です
+
+---
+
+# 手土産マップ
+
+営業で訪問するときの手土産を選ぶアプリです。`streamlit run temiyage/app.py` で起動（Streamlit Cloud の Main file path は `temiyage/app.py`）。本体は `temiyage/index.html` の1枚で、ブラウザで直接開いても動きます。
+
+- 入力：訪問先の場所（住所・駅名で検索／よく行く街のボタン／地図をクリック）、出発地（任意）、相手の年代・性別・関係（初訪問・いつもの取引先・お礼・お詫び・季節の挨拶・役員）、人数
+- 出るもの：おすすめの品目トップ4（焼き菓子・和菓子・せんべい・チョコ・果物・コーヒー紅茶・お酒から点数順）、予算の目安、個数、のしの表書き（季節で御歳暮・御年賀などに変わる）、買う場所と渡し方の注意
+- 地図：選んだ品目を扱う店とデパート・駅ビルを番号つきで表示。訪問先から250m以内は「近すぎ（間に合わせに見える）」として下位に回す。店をタップするとGoogleマップ・徒歩ルートへ
+- データ：地図は OpenStreetMap / CARTO、店は Overpass API、住所検索は Nominatim（どれも無料・キー不要）。OpenStreetMap に登録された店だけが出るので、有名店でも出ないことがある

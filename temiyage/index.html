@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手土産マップ</title>
+<meta name="claude:search" content="営業の訪問先に持っていく手土産を、相手の年代・性別・関係・人数から選び、訪問先や出発地の周辺で買える店を地図に表示するツール。おすすめの品目と予算、のしの書き方、渡し方のマナーも出す。白地に紅白の水引をあしらった和の見た目。">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE everyday work tool for a salesperson, calm and exact
+   IDEA a 熨斗紙 (gift wrapping sheet): white paper, red-and-white 水引 cord, ink lettering
+   PICTURE the live map: client pin, "too close" ring, numbered shops coloured by gift type
+   COLOUR white ground, sumi ink, 水引 red as accent, gift-type colours on markers only
+   TYPE Shippori Mincho B1 for titles + Zen Kaku Gothic New for text
+   LAYOUT laptop: conditions column left, map right; recs + shop list beneath. phone: title, map, conditions, recs, list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141313);--ink:light-dark(#1a1918,#f0ede8);--sub:light-dark(#5f5b56,#b3ada5);--line:light-dark(#e3dfd9,#34312e);--panel:light-dark(#f6f4f1,#1d1b1a);--red:light-dark(#c8102e,#ff6b78);--redbg:light-dark(#fbe9ec,#3a1d21);--gold:light-dark(#9a7a2c,#d8b768)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+h1,h2{font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;line-height:1.1;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,44px)}
+h2{font-size:22px;margin-bottom:12px}
+.cord{height:10px;background:linear-gradient(var(--red) 0 4px,transparent 4px 6px,light-dark(#d9d4cc,#4a4541) 6px 10px)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(3vw,16px)}
+header{padding:22px 0 16px;display:flex;flex-wrap:wrap;align-items:end;gap:8px 24px;justify-content:space-between}
+header p{margin:0;color:var(--sub);max-width:46em}
+.main{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);grid-template-areas:"form map";gap:20px;align-items:start}
+.form{grid-area:form;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.mapbox{grid-area:map;position:sticky;top:12px;height:clamp(420px,calc(100vh - 24px),900px);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#map{position:absolute;inset:0;background:var(--panel)}
+.status{position:absolute;left:12px;bottom:12px;z-index:500;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px;max-width:calc(100% - 24px)}
+.status:empty{display:none}
+.status.err{border-color:var(--red);color:var(--red)}
+.field{margin-bottom:14px}
+.field>label,.lab{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
+.row{display:flex;gap:8px}
+input[type=text],select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid light-dark(#c9c3bb,#4a4541);border-radius:6px;padding:9px 10px;min-height:44px}
+button{font:inherit;font-size:15px;min-height:44px;border-radius:6px;cursor:pointer;border:1px solid light-dark(#c9c3bb,#4a4541);background:var(--bg);color:var(--ink);padding:0 14px;white-space:nowrap}
+button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible,.seg label:focus-within{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{min-height:34px;font-size:13px;padding:0 10px;border-radius:999px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border:1px solid light-dark(#c9c3bb,#4a4541);border-radius:6px;font-size:14px;background:var(--bg)}
+.seg input:checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cands{margin:6px 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:6px;background:var(--bg);max-height:180px;overflow:auto}
+.cands:empty{display:none}
+.cands li{padding:8px 10px;font-size:14px;cursor:pointer;border-bottom:1px solid var(--line)}
+.cands li:hover{background:var(--panel)}
+.picked{font-size:13px;color:var(--sub);margin-top:4px;overflow-wrap:anywhere}
+.below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin:28px 0 12px}
+.recs{display:grid;gap:10px}
+.rec{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:start;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);white-space:normal;min-height:0}
+.rec.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.rec .no{font-family:"Shippori Mincho B1",serif;font-size:26px;font-weight:800;line-height:1;width:1.3em;color:var(--c)}
+.rec b{font-size:17px}
+.rec .ex{grid-column:2/4;color:var(--sub);font-size:14px}
+.rec .why{grid-column:2/4;font-size:14px}
+.rec .bar{width:64px;height:6px;border-radius:3px;background:var(--line);margin-top:9px;overflow:hidden}
+.rec .bar i{display:block;height:100%;background:var(--c)}
+.note{border-top:1px solid var(--line);margin-top:18px;padding-top:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:15px}
+.note dt{font-weight:700;white-space:nowrap}
+.note dd{margin:0}
+.noshi{display:inline-block;border:1px solid var(--line);padding:0 8px;border-radius:4px;font-family:"Shippori Mincho B1",serif;font-weight:700}
+.shops{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.shops li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:2px 10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;align-items:start}
+.shops li:hover,.shops li.sel{background:var(--panel)}
+.pin{width:26px;height:26px;border-radius:50%;background:var(--c);color:#fff;font:700 13px/26px "Zen Kaku Gothic New",sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.shops .nm{font-weight:700;overflow-wrap:anywhere}
+.shops .meta{grid-column:2/4;font-size:13px;color:var(--sub)}
+.shops .d{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px;text-align:right}
+.warn{color:var(--red);font-weight:700}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.empty{color:var(--sub);padding:16px 0}
+.tip{font-size:13px;color:var(--sub);margin:10px 0 0}
+footer{color:var(--sub);font-size:13px;padding:20px 0 32px;border-top:1px solid var(--line);margin-top:20px}
+footer a{color:inherit}
+.leaflet-container{font:14px/1.5 "Zen Kaku Gothic New",sans-serif}
+.leaflet-popup-content b{font-size:15px}
+.leaflet-popup-content a{color:#c8102e}
+.mk-dest{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#c8102e;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.mk-orig{width:26px;height:26px;border-radius:4px;background:#1a1918;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);color:#fff;font:700 12px/20px sans-serif;text-align:center}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "form"}.mapbox{position:relative;top:auto;height:min(62svh,520px)}.below{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="cord"></div>
+<div class="wrap">
+<header>
+  <h1>手土産マップ</h1>
+  <p>相手の年代・性別・関係から品目と予算を決めて、訪問先や出発地の近くで買える店を地図に出します。</p>
+</header>
+
+<div class="main">
+  <form class="form" id="f" autocomplete="off">
+    <div class="field">
+      <label for="dq">訪問先の場所</label>
+      <div class="row"><input type="text" id="dq" placeholder="住所・駅名・ビル名"><button type="button" id="dbtn">検索</button></div>
+      <ul class="cands" id="dc"></ul>
+      <div class="picked" id="dp"></div>
+      <div class="chips" id="presets"></div>
+    </div>
+    <div class="field">
+      <label for="oq">出発地（任意・自社や乗換駅）</label>
+      <div class="row"><input type="text" id="oq" placeholder="例：品川駅"><button type="button" id="obtn">検索</button></div>
+      <ul class="cands" id="oc"></ul>
+      <div class="picked" id="op"></div>
+    </div>
+    <div class="field"><span class="lab">相手の年代</span><div class="seg" id="age"></div></div>
+    <div class="field"><span class="lab">性別</span><div class="seg" id="gen"></div></div>
+    <div class="field"><span class="lab">関係・訪問の目的</span><div class="seg" id="rel"></div></div>
+    <div class="field"><span class="lab">渡す相手の人数</span><div class="seg" id="size"></div></div>
+    <div class="field"><span class="lab">どこで買う？</span><div class="seg" id="area"></div></div>
+    <div class="field">
+      <label for="rad">探す範囲</label>
+      <select id="rad"><option value="500">半径500m（徒歩6分）</option><option value="1000" selected>半径1km（徒歩13分）</option><option value="2000">半径2km</option></select>
+    </div>
+    <button type="submit" class="go" style="width:100%">この条件で店を探す</button>
+    <p class="tip">地図をクリックすると、その場所を訪問先・出発地にできます。</p>
+  </form>
+  <div class="mapbox"><div id="map"></div><div class="status" id="st">地図を読み込み中…</div></div>
+</div>
+
+<div class="below">
+  <section>
+    <h2 id="rh">おすすめの品目</h2>
+    <div class="recs" id="recs"></div>
+    <dl class="note" id="note"></dl>
+  </section>
+  <section>
+    <h2>買える店</h2>
+    <div class="tabs" id="tabs"></div>
+    <ul class="shops" id="shops"></ul>
+  </section>
+</div>
+
+<footer>
+  店の情報は OpenStreetMap の登録データです。営業時間や取り扱いは変わることがあるので、行く前に店の公式情報で確かめてください。
+  地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>。
+</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const OPT={
+  age:[['20','20代'],['30','30代'],['40','40代'],['50','50代'],['60','60代以上']],
+  gen:[['m','男性が中心'],['f','女性が中心'],['x','混在・不明']],
+  rel:[['first','初めての訪問'],['regular','いつもの取引先'],['thanks','お礼'],['apology','お詫び'],['season','季節の挨拶'],['exec','役員・重要な商談']],
+  size:[['few','1〜3人'],['team','部署（5〜15人）'],['many','大人数（20人〜）']],
+  area:[['dest','訪問先の近く'],['orig','出発地の近く'],['both','両方']]
+};
+// 品目ごとの点数表（年代・性別・関係・人数・季節で加点減点）
+const CATS=[
+ {id:'yaki',name:'個包装の焼き菓子',c:'#c2741f',ex:'フィナンシェ、クッキー、マドレーヌ',keep:'2〜4週間・常温',base:3,
+  age:{20:2,30:2,40:1,50:0,60:-1},gen:{m:0,f:2,x:1},rel:{first:2,regular:2,thanks:1,apology:0,season:1,exec:-1},size:{few:0,team:3,many:3},
+  why:'好き嫌いが少なく、配りやすい定番'},
+ {id:'wagashi',name:'老舗の和菓子',c:'#7b3f98',ex:'羊羹、最中、どら焼き',keep:'羊羹は数か月、最中は1〜2週間',base:2,
+  age:{20:-1,30:0,40:1,50:2,60:3},gen:{m:1,f:0,x:0},rel:{first:1,regular:0,thanks:1,apology:3,season:2,exec:2},size:{few:1,team:1,many:0},
+  why:'格式があり、目上やお詫びの場でも外さない'},
+ {id:'senbei',name:'せんべい・おかき',c:'#8a5a2b',ex:'個包装の詰め合わせ',keep:'1〜3か月・常温',base:1,
+  age:{20:-1,30:0,40:1,50:2,60:2},gen:{m:2,f:0,x:1},rel:{first:1,regular:2,thanks:0,apology:1,season:1,exec:-1},size:{few:0,team:2,many:3},
+  why:'甘いものが苦手な人にも配れる'},
+ {id:'choco',name:'チョコレート',c:'#5b3a29',ex:'ボンボンショコラ、焼きチョコ',keep:'2週間〜・夏は溶けやすい',base:1,
+  age:{20:2,30:2,40:1,50:-1,60:-2},gen:{m:-1,f:3,x:0},rel:{first:0,regular:1,thanks:2,apology:-2,season:1,exec:0},size:{few:2,team:0,many:-2},
+  why:'若い世代や女性の多い職場で喜ばれやすい'},
+ {id:'fruit',name:'果物・フルーツゼリー',c:'#d1495b',ex:'季節の果物、果汁ゼリー',keep:'果物は数日、ゼリーは数か月',base:0,
+  age:{20:-1,30:0,40:1,50:2,60:3},gen:{m:0,f:1,x:1},rel:{first:-1,regular:-1,thanks:3,apology:2,season:2,exec:3},size:{few:2,team:0,many:-1},
+  why:'特別感があり、お礼や目上の方への品に向く'},
+ {id:'coffee',name:'コーヒー・紅茶',c:'#2e6f5e',ex:'ドリップバッグ、ティーバッグの詰め合わせ',keep:'半年〜1年',base:1,
+  age:{20:1,30:2,40:2,50:1,60:0},gen:{m:1,f:1,x:1},rel:{first:1,regular:1,thanks:2,apology:-1,season:1,exec:0},size:{few:1,team:2,many:1},
+  why:'日持ちが長く、職場で少しずつ使える'},
+ {id:'sake',name:'日本酒・ワイン',c:'#2b4c8c',ex:'地酒、ワイン（嗜好がわかる相手に）',keep:'長い・飲まない人もいる',base:-1,
+  age:{20:-2,30:-1,40:1,50:2,60:2},gen:{m:2,f:-1,x:-1},rel:{first:-2,regular:-1,thanks:2,apology:-3,season:2,exec:1},size:{few:2,team:-2,many:-3},
+  why:'お酒好きとわかっている相手への年末の挨拶に'}
+];
+const DEPA={id:'depa',name:'デパート・駅ビル',c:'#c8102e'};
+const CAT=Object.fromEntries([...CATS,DEPA].map(c=>[c.id,c]));
+const PRESETS=[['東京駅・丸の内',35.6812,139.7671],['大手町',35.6867,139.7639],['日本橋',35.6827,139.7740],['銀座',35.6717,139.7650],['新橋',35.6663,139.7583],['品川',35.6285,139.7387],['新宿',35.6909,139.6960],['渋谷',35.6580,139.7016],['六本木',35.6628,139.7314],['梅田',34.7025,135.4959],['名古屋駅',35.1709,136.8815],['博多',33.5902,130.4207]];
+const BUDGET={first:[2000,3000],regular:[1000,2000],thanks:[3000,5000],apology:[3000,5000],season:[3000,5000],exec:[5000,10000]};
+
+let S={age:'40',gen:'m',rel:'first',size:'team',area:'dest',rad:'1000',dest:{name:'東京駅・丸の内',lat:35.6812,lon:139.7671},orig:null,pick:null};
+try{const s=JSON.parse(localStorage.getItem('temiyage')||'null');if(s)S={...S,...s,pick:null}}catch(e){}
+const save=()=>{try{localStorage.setItem('temiyage',JSON.stringify(S))}catch(e){}};
+
+for(const k of Object.keys(OPT))$(k).innerHTML=OPT[k].map(([v,t])=>`<label><input type="radio" name="${k}" value="${v}"${S[k]===v?' checked':''}><span>${t}</span></label>`).join('');
+$('rad').value=S.rad;
+$('presets').innerHTML=PRESETS.map((p,i)=>`<button type="button" data-i="${i}">${p[0]}</button>`).join('');
+
+function season(){const d=new Date(),m=d.getMonth()+1,day=d.getDate();return{m,day,summer:m>=6&&m<=9,winter:m===12||m<=2}}
+function rank(){
+  const se=season();
+  return CATS.map(c=>{let s=c.base+c.age[S.age]+c.gen[S.gen]+c.rel[S.rel]+c.size[S.size];
+    if(se.summer){if(c.id==='choco')s-=2;if(c.id==='fruit')s+=2}
+    if(se.winter){if(c.id==='choco')s+=1;if(c.id==='sake'&&S.rel==='season')s+=1}
+    return{...c,score:s}}).sort((a,b)=>b.score-a.score);
+}
+function noshi(){
+  const{m,day}=season();
+  if(S.rel==='apology')return['なし','のし・水引は付けず、無地の包装か白無地の掛け紙で'];
+  if(S.rel==='thanks')return['御礼','紅白の蝶結び・外のし'];
+  if(S.rel==='season'){
+    if(m===12)return['御歳暮','紅白の蝶結び。年内に渡せないときは年明けに「御年賀」'];
+    if(m===1&&day<=7)return['御年賀','紅白の蝶結び。松の内（1月7日まで）に'];
+    if(m===1||(m===2&&day<=3))return['寒中御見舞','紅白の蝶結び。立春（2月4日頃）まで'];
+    if(m===7&&day<=15)return['御中元','紅白の蝶結び。関西などは8月15日頃まで'];
+    return['御挨拶','紅白の蝶結び'];}
+  if(S.rel==='regular')return['不要','いつもの訪問なら包装だけで十分'];
+  return['御挨拶','付けるなら紅白の蝶結び・外のし。手土産は付けなくても失礼ではない'];
+}
+function renderRecs(){
+  const r=rank(),top=r.slice(0,4),max=Math.max(...r.map(c=>c.score),1);
+  if(!S.pick||!top.some(c=>c.id===S.pick))S.pick=top[0].id;
+  $('recs').innerHTML=top.map((c,i)=>`<button type="button" class="rec${c.id===S.pick?' on':''}" data-id="${c.id}" style="--c:${c.c}">
+    <span class="no">${i+1}</span><b>${c.name}</b><span class="bar"><i style="width:${Math.max(8,c.score/max*100)}%"></i></span>
+    <span class="ex">${c.ex}（日持ち：${c.keep}）</span><span class="why">${c.why}</span></button>`).join('');
+  const [lo,hi]=BUDGET[S.rel],yen=n=>n.toLocaleString('ja-JP')+'円';
+  const cnt={few:'人数分にこだわらず、上質な少量の品で',team:'人数＋2〜3個の個包装（10〜20個入り）',many:'20個以上入り、足りなければ2箱に分けて'}[S.size];
+  const[ns,nt]=noshi();
+  const where={first:'訪問先のすぐ近くの店は避け、自社の近くや乗換駅のデパートで。地元の名物は話のきっかけにもなる',apology:'直前に訪問先の近くで買うと間に合わせに見える。事前に出発地側で用意する',exec:'デパートの銘店など、包装と紙袋がしっかりした店で'}[S.rel]||'通り道の駅ビルやデパ地下なら、一度に選べて時間が読める';
+  const hand=S.rel==='apology'?'まずお詫びを述べてから、最後に「お詫びのしるしです」と渡す。派手な包装や遊び心のある品は避ける':'挨拶のあと、紙袋から出して正面を相手に向け、両手で。「心ばかりですが」と添える。紙袋は持ち帰る';
+  $('note').innerHTML=`<dt>予算</dt><dd><b style="white-space:nowrap">${yen(lo)}〜${yen(hi)}</b>　高すぎると相手が気を遣う</dd>
+    <dt>数</dt><dd>${cnt}。4個・9個入りは避ける</dd>
+    <dt>のし</dt><dd><span class="noshi">${ns}</span>　${nt}</dd>
+    <dt>買う場所</dt><dd>${where}</dd><dt>渡し方</dt><dd>${hand}</dd>`;
+  const a=OPT.age.find(o=>o[0]===S.age)[1],g=OPT.gen.find(o=>o[0]===S.gen)[1],rl=OPT.rel.find(o=>o[0]===S.rel)[1];
+  $('rh').textContent=`${a}・${g}・${rl}へのおすすめ`;
+}
+
+// ---- 地図 ----
+const st=(t,err)=>{$('st').textContent=t||'';$('st').className='status'+(err?' err':'')};
+if(!window.L){st('地図ライブラリを読み込めませんでした。ネット接続を確認してください。',1);renderRecs();return}
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const map=L.map('map',{zoomControl:true}).setView([S.dest.lat,S.dest.lon],15);
+L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark()?'dark_all':'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`,{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);
+const layer=L.layerGroup().addTo(map),shopLayer=L.layerGroup().addTo(map);
+let shops=[],markers={};
+
+const dist=(a,b)=>{const R=6371e3,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r,x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+function classify(t){
+  const n=(t['name:ja']||t.name||'')+' '+(t.brand||''),s=t.shop;
+  if(s==='department_store'||s==='mall')return['depa'];
+  if(s==='chocolate')return['choco'];
+  if(s==='pastry')return /チョコ|ショコラ|chocol|cacao/i.test(n)?['choco','yaki']:['yaki'];
+  if(s==='alcohol'||s==='wine')return['sake'];
+  if(s==='coffee'||s==='tea')return['coffee'];
+  if(s==='greengrocer')return /フルーツ|果|fruit|パーラー/i.test(n)?['fruit']:[];
+  if(s==='confectionery'){
+    if(/煎餅|せんべい|おかき|あられ|米菓/.test(n))return['senbei'];
+    if(/チョコ|ショコラ|chocol|cacao|カカオ/i.test(n))return['choco'];
+    if(/和菓子|羊羹|ようかん|最中|饅頭|まんじゅう|団子|大福|餅|堂|庵|菓寮|甘味/.test(n))return['wagashi'];
+    if(/パティスリー|patisserie|洋菓子|ケーキ|焼菓子|クッキー|sweets|スイーツ/i.test(n))return['yaki'];
+    return['yaki','wagashi'];}
+  return[];
+}
+const EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const cache={};
+async function overpass(p,rad){
+  const key=`${p.lat.toFixed(4)},${p.lon.toFixed(4)},${rad}`;if(cache[key])return cache[key];
+  const q=`[out:json][timeout:25];nwr(around:${rad},${p.lat},${p.lon})["shop"~"^(confectionery|pastry|chocolate|department_store|mall|greengrocer|alcohol|wine|coffee|tea)$"]["name"];out center tags 500;`;
+  let last;
+  for(const ep of EPS){try{const r=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+    if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return cache[key]=j.elements||[]}catch(e){last=e}}
+  throw last;
+}
+async function search(){
+  save();renderRecs();
+  const pts=[];if(S.area!=='orig'||!S.orig)pts.push(['dest',S.dest]);if(S.orig&&S.area!=='dest')pts.push(['orig',S.orig]);
+  drawPins();st('お店を探しています…');
+  try{
+    const seen=new Set();shops=[];
+    for(const[from,p]of pts){for(const e of await overpass(p,+S.rad)){
+      const id=e.type+e.id;if(seen.has(id))continue;seen.add(id);
+      const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon,t=e.tags||{},cats=classify(t);if(!cats.length||lat==null)continue;
+      const pos={lat,lon};
+      shops.push({id,lat,lon,cats,from,name:(t['name:ja']||t.name)+(t['branch']?' '+t['branch']:''),hours:t.opening_hours||'',
+        d:dist(pos,from==='dest'?S.dest:S.orig),dd:dist(pos,S.dest)});}}
+    st(shops.length?'':'この範囲には登録された店が見つかりませんでした。範囲を広げてください。');
+    drawShops(true);
+  }catch(e){st('店の検索に失敗しました（混雑している可能性）。少し待って「この条件で店を探す」を押してください。',1);drawShops(false)}
+}
+function drawPins(){
+  layer.clearLayers();
+  L.circle([S.dest.lat,S.dest.lon],{radius:250,color:'#c8102e',weight:1.5,dashArray:'5 5',fillOpacity:.06}).addTo(layer).bindTooltip('訪問先から250m：近すぎて「間に合わせ」に見えやすい範囲');
+  L.marker([S.dest.lat,S.dest.lon],{icon:L.divIcon({className:'',html:'<div class="mk-dest"></div>',iconSize:[34,34],iconAnchor:[17,34]}),zIndexOffset:1000}).addTo(layer).bindPopup(`<b>訪問先</b><br>${esc(S.dest.name)}`);
+  if(S.orig)L.marker([S.orig.lat,S.orig.lon],{icon:L.divIcon({className:'',html:'<div class="mk-orig">発</div>',iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:900}).addTo(layer).bindPopup(`<b>出発地</b><br>${esc(S.orig.name)}`);
+}
+function visible(){
+  const pick=S.pick;
+  return shops.filter(s=>s.cats.includes(pick)||s.cats.includes('depa')).map(s=>{
+    const near=s.dd<250,score=s.d+(near?800:0)+(s.cats.includes(pick)?0:150);return{...s,near,score}}).sort((a,b)=>a.score-b.score).slice(0,30);
+}
+function drawShops(fit){
+  shopLayer.clearLayers();markers={};
+  const list=visible(),pc=CAT[S.pick];
+  const counts=Object.fromEntries(CATS.map(c=>[c.id,shops.filter(s=>s.cats.includes(c.id)).length]));
+  const top=rank().slice(0,4);
+  $('tabs').innerHTML=top.map(c=>`<button type="button" class="rec-tab" data-id="${c.id}" style="${c.id===S.pick?'background:var(--ink);color:var(--bg);border-color:var(--ink)':''}">${c.name} ${counts[c.id]||0}</button>`).join('');
+  $('shops').innerHTML=list.length?list.map((s,i)=>{const c=CAT[s.cats.includes(S.pick)?S.pick:'depa'];
+    return`<li data-id="${esc(s.id)}"><div class="pin" style="--c:${c.c}">${i+1}</div><span class="nm">${esc(s.name)}</span><span class="d">${s.d<1000?Math.round(s.d)+'m':(s.d/1000).toFixed(1)+'km'}・徒歩${Math.max(1,Math.round(s.d/80))}分</span>
+    <span class="meta">${c.name}　${s.from==='orig'?'出発地から':'訪問先から'}${s.near?'　<span class="warn">訪問先に近すぎ</span>':''}${s.hours?'　'+esc(s.hours):''}</span></li>`}).join('')
+    :`<li class="empty" style="display:block;cursor:default">${shops.length?pc.name+'の店がこの範囲にありません。品目を変えるか、範囲を広げてください。':'条件を決めて「この条件で店を探す」を押すと、ここに店が並びます。'}</li>`;
+  list.forEach((s,i)=>{const c=CAT[s.cats.includes(S.pick)?S.pick:'depa'];
+    const g=`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.name)}`,r=`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=walking`;
+    markers[s.id]=L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="--c:${c.c}">${i+1}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(shopLayer)
+      .bindPopup(`<b>${esc(s.name)}</b><br>${c.name}${s.near?'<br><span style="color:#c8102e">訪問先に近すぎ（250m以内）</span>':''}${s.hours?'<br>営業：'+esc(s.hours):''}<br><a href="${g}" target="_blank" rel="noopener">Googleマップで見る</a>　<a href="${r}" target="_blank" rel="noopener">徒歩ルート</a>`);});
+  if(fit){const b=L.latLngBounds([[S.dest.lat,S.dest.lon]]);if(S.orig&&S.area!=='dest')b.extend([S.orig.lat,S.orig.lon]);list.slice(0,12).forEach(s=>b.extend([s.lat,s.lon]));map.fitBounds(b,{padding:[36,36],maxZoom:16})}
+}
+
+// ---- 場所の検索 ----
+async function geocode(which){
+  const q=$(which+'q').value.trim();if(!q)return;const ul=$(which+'c');ul.innerHTML='<li>検索中…</li>';
+  try{const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=jp&accept-language=ja&q=${encodeURIComponent(q)}`);const j=await r.json();
+    ul.innerHTML=j.length?j.map((x,i)=>`<li data-i="${i}">${esc(x.display_name)}</li>`).join(''):'<li>見つかりません。駅名やビル名でも試すか、地図をクリックしてください。</li>';
+    ul.onclick=e=>{const i=e.target.closest('li')?.dataset.i;if(i==null)return;const x=j[i];setPlace(which,{name:x.display_name.split(',').slice(0,3).join(' '),lat:+x.lat,lon:+x.lon});ul.innerHTML=''};
+  }catch(e){ul.innerHTML='<li>場所の検索に失敗しました。地図をクリックして指定できます。</li>'}
+}
+function setPlace(which,p){if(which==='d')S.dest=p;else S.orig=p;showPicked();if(which==='o'&&S.area==='dest'){S.area='both';document.querySelector('input[name=area][value=both]').checked=true}search()}
+function showPicked(){$('dp').textContent='設定中：'+S.dest.name;$('op').innerHTML=S.orig?esc('設定中：'+S.orig.name)+' <button type="button" id="oclr" style="min-height:30px;font-size:13px;padding:0 8px">外す</button>':'';}
+
+$('dbtn').onclick=()=>geocode('d');$('obtn').onclick=()=>geocode('o');
+$('dq').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();geocode('d')}};
+$('oq').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();geocode('o')}};
+$('op').onclick=e=>{if(e.target.id==='oclr'){S.orig=null;$('oq').value='';showPicked();search()}};
+$('presets').onclick=e=>{const i=e.target.dataset.i;if(i==null)return;const p=PRESETS[i];setPlace('d',{name:p[0],lat:p[1],lon:p[2]})};
+$('f').onchange=e=>{const n=e.target.name;if(n in OPT){S[n]=e.target.value;if(n==='area')search();else{renderRecs();drawShops(false);save()}}else if(e.target.id==='rad'){S.rad=e.target.value;search()}};
+$('f').onsubmit=e=>{e.preventDefault();search()};
+const pick=id=>{S.pick=id;renderRecs();drawShops(true)};
+$('recs').onclick=e=>{const b=e.target.closest('.rec');if(b)pick(b.dataset.id)};
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b)pick(b.dataset.id)};
+$('shops').onclick=e=>{const li=e.target.closest('li[data-id]');if(!li)return;const m=markers[li.dataset.id];if(!m)return;
+  document.querySelectorAll('.shops li.sel').forEach(x=>x.classList.remove('sel'));li.classList.add('sel');
+  map.setView(m.getLatLng(),Math.max(map.getZoom(),16));m.openPopup();if(innerWidth<860)$('map').scrollIntoView({block:'center'})};
+map.on('click',e=>{const{lat,lng}=e.latlng;
+  const pop=L.popup().setLatLng(e.latlng).setContent('<div style="display:grid;gap:6px"><button type="button" id="setd">ここを訪問先に</button><button type="button" id="seto">ここを出発地に</button></div>').openOn(map);
+  setTimeout(()=>{const nm=`地図で指定（${lat.toFixed(4)}, ${lng.toFixed(4)}）`;
+    $('setd').onclick=()=>{map.closePopup(pop);setPlace('d',{name:nm,lat,lon:lng})};
+    $('seto').onclick=()=>{map.closePopup(pop);setPlace('o',{name:nm,lat,lon:lng})}},0)});
+
+showPicked();renderRecs();search();
+})();
+</script>
+</body>
+</html>
